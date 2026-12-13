@@ -5886,6 +5886,54 @@ static void test_gif_properties(void)
     }
 }
 
+static void test_CMYK_conversion(void)
+{
+    /* white, red, 50% black */
+    BYTE cmyk[] = { 0,0,0,0, 0,0xff,0xff,0, 0,0,0,0x80 };
+    static const ARGB expected[] = { 0xffffffff, 0xffff0000, 0xff7f7f7f };
+    GpBitmap *bitmap;
+    BitmapData data;
+    GpStatus status;
+    ARGB color;
+    UINT i;
+
+    status = GdipCreateBitmapFromScan0(3, 1, 12, PixelFormat32bppCMYK, cmyk, &bitmap);
+    if (status != Ok)
+    {
+        win_skip("32bppCMYK bitmaps are not supported\n");
+        return;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(expected); i++)
+    {
+        status = GdipBitmapGetPixel(bitmap, i, 0, &color);
+        expect(Ok, status);
+        ok(color == expected[i], "%u: got %08lx, expected %08lx\n", i, color, expected[i]);
+    }
+
+    status = GdipBitmapLockBits(bitmap, NULL, ImageLockModeRead, PixelFormat32bppARGB, &data);
+    expect(Ok, status);
+    if (status == Ok)
+    {
+        for (i = 0; i < ARRAY_SIZE(expected); i++)
+            ok(((ARGB *)data.Scan0)[i] == expected[i], "%u: got %08lx, expected %08lx\n",
+               i, ((ARGB *)data.Scan0)[i], expected[i]);
+        GdipBitmapUnlockBits(bitmap, &data);
+    }
+
+    status = GdipBitmapLockBits(bitmap, NULL, ImageLockModeRead, PixelFormat32bppRGB, &data);
+    expect(Ok, status);
+    if (status == Ok)
+    {
+        for (i = 0; i < ARRAY_SIZE(expected); i++)
+            ok((((ARGB *)data.Scan0)[i] & 0xffffff) == (expected[i] & 0xffffff), "%u: got %08lx, expected %08lx\n",
+               i, ((ARGB *)data.Scan0)[i], expected[i]);
+        GdipBitmapUnlockBits(bitmap, &data);
+    }
+
+    GdipDisposeImage((GpImage *)bitmap);
+}
+
 static void test_ARGB_conversion(void)
 {
     BYTE argb[8] = { 0x11,0x22,0x33,0x80, 0xff,0xff,0xff,0 };
@@ -7465,6 +7513,7 @@ START_TEST(image)
     test_CloneBitmapAreaSameFormat();
     test_ARGB_conversion();
     test_PARGB_conversion();
+    test_CMYK_conversion();
     test_DrawImage_scale();
     test_image_format();
     test_DrawImage();
