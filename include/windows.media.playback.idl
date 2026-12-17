@@ -39,6 +39,16 @@ import "windows.storage.streams.idl";
 import "windows.ui.composition.idl";
 
 namespace Windows.Media.Playback {
+    typedef enum MediaPlaybackState MediaPlaybackState;
+    typedef enum StereoscopicVideoRenderMode StereoscopicVideoRenderMode;
+
+    interface IMediaPlaybackSession;
+    interface IMediaPlaybackSource;
+    interface IMediaPlayer3;
+    interface IMediaPlayerSource2;
+
+    runtimeclass MediaPlaybackSession;
+
     typedef enum MediaPlayerAudioCategory MediaPlayerAudioCategory;
     typedef enum MediaPlayerAudioDeviceType MediaPlayerAudioDeviceType;
     typedef enum MediaPlayerError MediaPlayerError;
@@ -69,6 +79,7 @@ namespace Windows.Media.Playback {
         interface Windows.Foundation.Collections.IIterator<Windows.Media.Playback.PlaybackMediaMarker *>;
         interface Windows.Foundation.EventHandler<Windows.Media.Playback.MediaPlayerDataReceivedEventArgs *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, IInspectable *>;
+        interface Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, Windows.Media.Playback.MediaPlayerFailedEventArgs *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, Windows.Media.Playback.MediaPlayerRateChangedEventArgs *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, Windows.Media.Playback.PlaybackMediaMarkerReachedEventArgs *>;
@@ -111,6 +122,27 @@ namespace Windows.Media.Playback {
         NetworkError       = 2,
         DecodingError      = 3,
         SourceNotSupported = 4,
+    };
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 3.0)
+    ]
+    enum MediaPlaybackState
+    {
+        None      = 0,
+        Opening   = 1,
+        Buffering = 2,
+        Playing   = 3,
+        Paused    = 4,
+    };
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 3.0)
+    ]
+    enum StereoscopicVideoRenderMode
+    {
+        Mono   = 0,
+        Stereo = 1,
     };
 
     [
@@ -272,6 +304,139 @@ namespace Windows.Media.Playback {
     }
 
     [
+        contract(Windows.Foundation.UniversalApiContract, 3.0),
+        exclusiveto(Windows.Media.Playback.MediaPlayer),
+        uuid(ee0660da-031b-4feb-bd9b-92e0a0a8d299)
+    ]
+    interface IMediaPlayer3 : IInspectable
+    {
+        [eventadd] HRESULT IsMutedChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT IsMutedChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT SourceChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlayer *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT SourceChanged([in] EventRegistrationToken token);
+        [propget] HRESULT AudioBalance([out, retval] DOUBLE *value);
+        [propput] HRESULT AudioBalance([in] DOUBLE value);
+        [propget] HRESULT RealTimePlayback([out, retval] boolean *value);
+        [propput] HRESULT RealTimePlayback([in] boolean value);
+        [propget] HRESULT StereoscopicVideoRenderMode([out, retval] Windows.Media.Playback.StereoscopicVideoRenderMode *value);
+        [propput] HRESULT StereoscopicVideoRenderMode([in] Windows.Media.Playback.StereoscopicVideoRenderMode value);
+        [propget] HRESULT BreakManager([out, retval] IInspectable **value /* Windows.Media.Playback.MediaBreakManager */);
+        [propget] HRESULT CommandManager([out, retval] IInspectable **value /* Windows.Media.Playback.MediaPlaybackCommandManager */);
+        [propget] HRESULT AudioDevice([out, retval] Windows.Devices.Enumeration.DeviceInformation **value);
+        [propput] HRESULT AudioDevice([in] Windows.Devices.Enumeration.DeviceInformation *value);
+        [propget] HRESULT TimelineController([out, retval] IInspectable **value /* Windows.Media.MediaTimelineController */);
+        [propput] HRESULT TimelineController([in] IInspectable *value /* Windows.Media.MediaTimelineController */);
+        [propget] HRESULT TimelineControllerPositionOffset([out, retval] Windows.Foundation.TimeSpan *value);
+        [propput] HRESULT TimelineControllerPositionOffset([in] Windows.Foundation.TimeSpan value);
+        [propget] HRESULT PlaybackSession([out, retval] Windows.Media.Playback.MediaPlaybackSession **value);
+        HRESULT StepForwardOneFrame();
+        HRESULT StepBackwardOneFrame();
+        HRESULT GetAsCastingSource([out, retval] IInspectable **value /* Windows.Media.Casting.CastingSource */);
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        exclusiveto(Windows.Media.Playback.MediaPlayer),
+        uuid(82449b9f-7322-4c0b-b03b-3e69a48260c5)
+    ]
+    interface IMediaPlayerSource2 : IInspectable
+    {
+        [propget] HRESULT Source([out, retval] Windows.Media.Playback.IMediaPlaybackSource **value);
+        [propput] HRESULT Source([in] Windows.Media.Playback.IMediaPlaybackSource *value);
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        uuid(ef9dc2bc-9317-4696-b051-2bad643177b5)
+    ]
+    interface IMediaPlaybackSource : IInspectable
+    {
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 3.0),
+        exclusiveto(Windows.Media.Playback.MediaPlaybackSession),
+        uuid(c32b683d-0407-41ba-8946-8b345a5a5435)
+    ]
+    interface IMediaPlaybackSession : IInspectable
+    {
+        [eventadd] HRESULT PlaybackStateChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT PlaybackStateChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT PlaybackRateChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT PlaybackRateChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT SeekCompleted(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT SeekCompleted([in] EventRegistrationToken token);
+        [eventadd] HRESULT BufferingStarted(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT BufferingStarted([in] EventRegistrationToken token);
+        [eventadd] HRESULT BufferingEnded(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT BufferingEnded([in] EventRegistrationToken token);
+        [eventadd] HRESULT BufferingProgressChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT BufferingProgressChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT DownloadProgressChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT DownloadProgressChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT NaturalDurationChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT NaturalDurationChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT PositionChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT PositionChanged([in] EventRegistrationToken token);
+        [eventadd] HRESULT NaturalVideoSizeChanged(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Playback.MediaPlaybackSession *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT NaturalVideoSizeChanged([in] EventRegistrationToken token);
+        [propget] HRESULT MediaPlayer([out, retval] Windows.Media.Playback.MediaPlayer **value);
+        [propget] HRESULT NaturalDuration([out, retval] Windows.Foundation.TimeSpan *value);
+        [propget] HRESULT Position([out, retval] Windows.Foundation.TimeSpan *value);
+        [propput] HRESULT Position([in] Windows.Foundation.TimeSpan value);
+        [propget] HRESULT PlaybackState([out, retval] Windows.Media.Playback.MediaPlaybackState *value);
+        [propget] HRESULT CanSeek([out, retval] boolean *value);
+        [propget] HRESULT CanPause([out, retval] boolean *value);
+        [propget] HRESULT IsProtected([out, retval] boolean *value);
+        [propget] HRESULT PlaybackRate([out, retval] DOUBLE *value);
+        [propput] HRESULT PlaybackRate([in] DOUBLE value);
+        [propget] HRESULT BufferingProgress([out, retval] DOUBLE *value);
+        [propget] HRESULT DownloadProgress([out, retval] DOUBLE *value);
+        [propget] HRESULT NaturalVideoHeight([out, retval] UINT32 *value);
+        [propget] HRESULT NaturalVideoWidth([out, retval] UINT32 *value);
+        [propget] HRESULT NormalizedSourceRect([out, retval] Windows.Foundation.Rect *value);
+        [propput] HRESULT NormalizedSourceRect([in] Windows.Foundation.Rect value);
+        [propget] HRESULT StereoscopicVideoPackingMode([out, retval] Windows.Media.MediaProperties.StereoscopicVideoPackingMode *value);
+        [propput] HRESULT StereoscopicVideoPackingMode([in] Windows.Media.MediaProperties.StereoscopicVideoPackingMode value);
+    }
+
+    [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.Media.Playback.MediaPlayerDataReceivedEventArgs),
         uuid(c75a9405-c801-412a-835b-83fc0e622a8e)
@@ -370,16 +535,25 @@ namespace Windows.Media.Playback {
     {
         [default] interface Windows.Media.Playback.IMediaPlayer;
         /* interface Windows.Media.Playback.IMediaPlayerSource; */
-        /* [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Media.Playback.IMediaPlayerSource2; */
-        /* [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Media.Playback.IMediaPlayer2; */
+        [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Media.Playback.IMediaPlayerSource2;
+        [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Media.Playback.IMediaPlayer2;
         /* [contract(Windows.Foundation.UniversalApiContract, 2.0)] interface Windows.Media.Playback.IMediaPlayerEffects; */
         [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Foundation.IClosable;
-        /* [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Media.Playback.IMediaPlayer3; */
+        [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Media.Playback.IMediaPlayer3;
         /* [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Media.Playback.IMediaPlayer4; */
         /* [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Media.Playback.IMediaPlayerEffects2; */
         /* [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Media.Playback.IMediaPlayer5; */
         /* [contract(Windows.Foundation.UniversalApiContract, 5.0)] interface Windows.Media.Playback.IMediaPlayer6; */
         /* [contract(Windows.Foundation.UniversalApiContract, 6.0)] interface Windows.Media.Playback.IMediaPlayer7; */
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 3.0),
+        marshaling_behavior(agile)
+    ]
+    runtimeclass MediaPlaybackSession
+    {
+        [default] interface Windows.Media.Playback.IMediaPlaybackSession;
     }
 
     [

@@ -45,8 +45,15 @@ import "windows.storage.fileproperties.idl";
 import "windows.storage.streams.idl";
 import "windows.ui.idl";
 
+namespace Windows.Media.Playback {
+    interface IMediaPlaybackSource;
+}
+
 namespace Windows.Media.Core {
     interface IMediaSource;
+    interface IMediaSourceStatics;
+
+    runtimeclass MediaSource;
 
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
@@ -54,5 +61,62 @@ namespace Windows.Media.Core {
     ]
     interface IMediaSource : IInspectable
     {
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        exclusiveto(Windows.Media.Core.MediaSource),
+        uuid(f77d6fa4-4652-410e-b1d8-e9a5e245a45c)
+    ]
+    interface IMediaSourceStatics : IInspectable
+    {
+        HRESULT CreateFromAdaptiveMediaSource(
+            [in] IInspectable *media_source /* Windows.Media.Streaming.Adaptive.AdaptiveMediaSource */,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromMediaStreamSource(
+            [in] IInspectable *media_source /* Windows.Media.Core.MediaStreamSource */,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromMseStreamSource(
+            [in] IInspectable *media_source /* Windows.Media.Core.MseStreamSource */,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromIMediaSource(
+            [in] Windows.Media.Core.IMediaSource *media_source,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromStorageFile(
+            [in] Windows.Storage.IStorageFile *file,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromStream(
+            [in] Windows.Storage.Streams.IRandomAccessStream *stream,
+            [in] HSTRING content_type,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromStreamReference(
+            [in] Windows.Storage.Streams.IRandomAccessStreamReference *stream,
+            [in] HSTRING content_type,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+        HRESULT CreateFromUri(
+            [in] Windows.Foundation.Uri *uri,
+            [out, retval] Windows.Media.Core.MediaSource **result
+        );
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        marshaling_behavior(agile),
+        static(Windows.Media.Core.IMediaSourceStatics, Windows.Foundation.UniversalApiContract, 1.0),
+        threading(both)
+    ]
+    runtimeclass MediaSource
+    {
+        /* [default] interface Windows.Media.Core.IMediaSource2; */
+        [default] interface Windows.Media.Core.IMediaSource;
+        interface Windows.Foundation.IClosable;
+        /* interface Windows.Media.Playback.IMediaPlaybackSource; */
     }
 }
