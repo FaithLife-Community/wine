@@ -1502,6 +1502,8 @@ static HRESULT media_engine_create_topology(struct media_engine *engine, IMFMedi
 
 static void media_engine_start_playback(struct media_engine *engine)
 {
+    if (engine->playback_rate != 1.0)
+        media_engine_set_rate(engine, FALSE, engine->playback_rate);
     IMFMediaSession_Start(engine->session, &GUID_NULL, &engine->presentation.start_position);
     /* Reset the playback position to the current position */
     engine->presentation.start_position.vt = VT_EMPTY;
@@ -2112,6 +2114,8 @@ static HRESULT WINAPI media_engine_SetPlaybackRate(IMFMediaEngineEx *iface, doub
     else if (engine->playback_rate != rate)
     {
         engine->playback_rate = rate;
+        if (engine->presentation.source && !(engine->flags & FLAGS_ENGINE_SCRUBBING))
+            media_engine_set_rate(engine, FALSE, rate);
         IMFMediaEngineNotify_EventNotify(engine->callback, MF_MEDIA_ENGINE_EVENT_RATECHANGE, 0, 0);
     }
     LeaveCriticalSection(&engine->cs);
