@@ -625,7 +625,7 @@ static HRESULT WINAPI media_player_SetUriSource( IMediaPlayer *iface, IUriRuntim
 {
     struct media_player *impl = impl_from_IMediaPlayer( iface );
     IMediaPlaybackSource *source;
-    IMediaSource *media_source;
+    IMediaSource2 *media_source;
     IMediaSourceStatics *statics;
     HRESULT hr;
 
@@ -639,8 +639,8 @@ static HRESULT WINAPI media_player_SetUriSource( IMediaPlayer *iface, IUriRuntim
     IMediaSourceStatics_Release( statics );
     if (FAILED(hr)) return hr;
 
-    hr = IMediaSource_QueryInterface( media_source, &IID_IMediaPlaybackSource, (void **)&source );
-    IMediaSource_Release( media_source );
+    hr = IMediaSource2_QueryInterface( media_source, &IID_IMediaPlaybackSource, (void **)&source );
+    IMediaSource2_Release( media_source );
     if (FAILED(hr)) return hr;
 
     hr = media_player_set_source( impl, source );

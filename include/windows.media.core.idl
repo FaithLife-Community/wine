@@ -51,9 +51,14 @@ namespace Windows.Media.Playback {
 
 namespace Windows.Media.Core {
     interface IMediaSource;
+    interface IMediaSource2;
     interface IMediaSourceStatics;
 
     runtimeclass MediaSource;
+
+    declare {
+        interface Windows.Foundation.TypedEventHandler<Windows.Media.Core.MediaSource *, IInspectable *>;
+    }
 
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
@@ -61,6 +66,28 @@ namespace Windows.Media.Core {
     ]
     interface IMediaSource : IInspectable
     {
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        exclusiveto(Windows.Media.Core.MediaSource),
+        uuid(2eb61048-655f-4c37-b813-b4e45dfa0abe)
+    ]
+    interface IMediaSource2 : IInspectable
+    {
+        /* FIXME: the handler's arguments are Windows.Media.Core.MediaSourceOpenOperationCompletedEventArgs. */
+        [eventadd] HRESULT OpenOperationCompleted(
+            [in] Windows.Foundation.TypedEventHandler<Windows.Media.Core.MediaSource *, IInspectable *> *handler,
+            [out, retval] EventRegistrationToken *token
+        );
+        [eventremove] HRESULT OpenOperationCompleted([in] EventRegistrationToken token);
+        [propget] HRESULT CustomProperties([out, retval] Windows.Foundation.Collections.ValueSet **value);
+        [propget] HRESULT Duration([out, retval] Windows.Foundation.IReference<Windows.Foundation.TimeSpan> **value);
+        [propget] HRESULT IsOpen([out, retval] boolean *value);
+        /* FIXME: Windows.Foundation.Collections.IObservableVector<Windows.Media.Core.TimedTextSource *> */
+        [propget] HRESULT ExternalTimedTextSources([out, retval] IInspectable **value);
+        /* FIXME: Windows.Foundation.Collections.IObservableVector<Windows.Media.Core.TimedMetadataTrack *> */
+        [propget] HRESULT ExternalTimedMetadataTracks([out, retval] IInspectable **value);
     }
 
     [
@@ -114,8 +141,8 @@ namespace Windows.Media.Core {
     ]
     runtimeclass MediaSource
     {
-        /* [default] interface Windows.Media.Core.IMediaSource2; */
-        [default] interface Windows.Media.Core.IMediaSource;
+        [default] interface Windows.Media.Core.IMediaSource2;
+        interface Windows.Media.Core.IMediaSource;
         interface Windows.Foundation.IClosable;
         /* interface Windows.Media.Playback.IMediaPlaybackSource; */
     }

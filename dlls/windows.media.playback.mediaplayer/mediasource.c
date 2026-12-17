@@ -26,12 +26,14 @@ WINE_DEFAULT_DEBUG_CHANNEL(mediaplayer);
 struct media_source
 {
     IMediaSource IMediaSource_iface;
+    IMediaSource2 IMediaSource2_iface;
     IClosable IClosable_iface;
     IMediaPlaybackSource IMediaPlaybackSource_iface;
     LONG ref;
 
     IMFByteStream *stream;
     BSTR url;
+    struct list open_completed;
 };
 
 static inline struct media_source *impl_from_IMediaSource( IMediaSource *iface )
@@ -51,6 +53,13 @@ static HRESULT WINAPI media_source_QueryInterface( IMediaSource *iface, REFIID i
         IsEqualGUID( iid, &IID_IMediaSource ))
     {
         *out = &impl->IMediaSource_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_IMediaSource2 ))
+    {
+        *out = &impl->IMediaSource2_iface;
         IInspectable_AddRef( *out );
         return S_OK;
     }
@@ -93,6 +102,7 @@ static ULONG WINAPI media_source_Release( IMediaSource *iface )
     {
         if (impl->stream) IMFByteStream_Release( impl->stream );
         SysFreeString( impl->url );
+        typed_event_handlers_clear( &impl->open_completed );
         free( impl );
     }
     return ref;
@@ -126,6 +136,77 @@ static const struct IMediaSourceVtbl media_source_vtbl =
     media_source_GetIids,
     media_source_GetRuntimeClassName,
     media_source_GetTrustLevel,
+};
+
+DEFINE_IINSPECTABLE( media_source2, IMediaSource2, struct media_source, IMediaSource_iface )
+
+static HRESULT WINAPI media_source2_add_OpenOperationCompleted( IMediaSource2 *iface, ITypedEventHandler_MediaSource_IInspectable *handler,
+                                                                EventRegistrationToken *token )
+{
+    struct media_source *impl = impl_from_IMediaSource2( iface );
+    TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
+    if (!handler) return E_INVALIDARG;
+    return typed_event_handlers_append( &impl->open_completed, (ITypedEventHandler_IInspectable_IInspectable *)handler, token );
+}
+
+static HRESULT WINAPI media_source2_remove_OpenOperationCompleted( IMediaSource2 *iface, EventRegistrationToken token )
+{
+    struct media_source *impl = impl_from_IMediaSource2( iface );
+    TRACE( "iface %p, token %#I64x.\n", iface, token.value );
+    return typed_event_handlers_remove( &impl->open_completed, &token );
+}
+
+static HRESULT WINAPI media_source2_get_CustomProperties( IMediaSource2 *iface, IPropertySet **value )
+{
+    FIXME( "iface %p, value %p stub!\n", iface, value );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI media_source2_get_Duration( IMediaSource2 *iface, IReference_TimeSpan **value )
+{
+    FIXME( "iface %p, value %p semi-stub!\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = NULL; /* not known until a player opens it */
+    return S_OK;
+}
+
+static HRESULT WINAPI media_source2_get_IsOpen( IMediaSource2 *iface, boolean *value )
+{
+    FIXME( "iface %p, value %p semi-stub!\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI media_source2_get_ExternalTimedTextSources( IMediaSource2 *iface, IInspectable **value )
+{
+    FIXME( "iface %p, value %p stub!\n", iface, value );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI media_source2_get_ExternalTimedMetadataTracks( IMediaSource2 *iface, IInspectable **value )
+{
+    FIXME( "iface %p, value %p stub!\n", iface, value );
+    return E_NOTIMPL;
+}
+
+static const struct IMediaSource2Vtbl media_source2_vtbl =
+{
+    media_source2_QueryInterface,
+    media_source2_AddRef,
+    media_source2_Release,
+    /* IInspectable methods */
+    media_source2_GetIids,
+    media_source2_GetRuntimeClassName,
+    media_source2_GetTrustLevel,
+    /* IMediaSource2 methods */
+    media_source2_add_OpenOperationCompleted,
+    media_source2_remove_OpenOperationCompleted,
+    media_source2_get_CustomProperties,
+    media_source2_get_Duration,
+    media_source2_get_IsOpen,
+    media_source2_get_ExternalTimedTextSources,
+    media_source2_get_ExternalTimedMetadataTracks,
 };
 
 DEFINE_IINSPECTABLE( media_source_closable, IClosable, struct media_source, IMediaSource_iface )
@@ -194,12 +275,14 @@ HRESULT media_source_get_stream( IMediaPlaybackSource *source, IMFByteStream **s
     return S_OK;
 }
 
-static HRESULT media_source_create( IMFByteStream *stream, const WCHAR *url, IMediaSource **out )
+static HRESULT media_source_create( IMFByteStream *stream, const WCHAR *url, IMediaSource2 **out )
 {
     struct media_source *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IMediaSource_iface.lpVtbl = &media_source_vtbl;
+    impl->IMediaSource2_iface.lpVtbl = &media_source2_vtbl;
+    list_init( &impl->open_completed );
     impl->IClosable_iface.lpVtbl = &media_source_closable_vtbl;
     impl->IMediaPlaybackSource_iface.lpVtbl = &media_source_playback_source_vtbl;
     impl->ref = 1;
@@ -211,7 +294,7 @@ static HRESULT media_source_create( IMFByteStream *stream, const WCHAR *url, IMe
     }
     if ((impl->stream = stream)) IMFByteStream_AddRef( stream );
 
-    *out = &impl->IMediaSource_iface;
+    *out = &impl->IMediaSource2_iface;
     return S_OK;
 }
 
@@ -307,42 +390,42 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 DEFINE_IINSPECTABLE( statics, IMediaSourceStatics, struct media_source_statics, IActivationFactory_iface )
 
 static HRESULT WINAPI statics_CreateFromAdaptiveMediaSource( IMediaSourceStatics *iface, IInspectable *media_source,
-                                                             IMediaSource **result )
+                                                             IMediaSource2 **result )
 {
     FIXME( "iface %p, media_source %p, result %p stub!\n", iface, media_source, result );
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI statics_CreateFromMediaStreamSource( IMediaSourceStatics *iface, IInspectable *media_source,
-                                                           IMediaSource **result )
+                                                           IMediaSource2 **result )
 {
     FIXME( "iface %p, media_source %p, result %p stub!\n", iface, media_source, result );
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI statics_CreateFromMseStreamSource( IMediaSourceStatics *iface, IInspectable *media_source,
-                                                         IMediaSource **result )
+                                                         IMediaSource2 **result )
 {
     FIXME( "iface %p, media_source %p, result %p stub!\n", iface, media_source, result );
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI statics_CreateFromIMediaSource( IMediaSourceStatics *iface, IMediaSource *media_source,
-                                                      IMediaSource **result )
+                                                      IMediaSource2 **result )
 {
     FIXME( "iface %p, media_source %p, result %p stub!\n", iface, media_source, result );
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI statics_CreateFromStorageFile( IMediaSourceStatics *iface, IStorageFile *file,
-                                                     IMediaSource **result )
+                                                     IMediaSource2 **result )
 {
     FIXME( "iface %p, file %p, result %p stub!\n", iface, file, result );
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI statics_CreateFromStream( IMediaSourceStatics *iface, IRandomAccessStream *stream,
-                                                HSTRING content_type, IMediaSource **result )
+                                                HSTRING content_type, IMediaSource2 **result )
 {
     IMFByteStream *byte_stream;
     IMFAttributes *attributes;
@@ -368,13 +451,13 @@ static HRESULT WINAPI statics_CreateFromStream( IMediaSourceStatics *iface, IRan
 }
 
 static HRESULT WINAPI statics_CreateFromStreamReference( IMediaSourceStatics *iface, IRandomAccessStreamReference *stream,
-                                                         HSTRING content_type, IMediaSource **result )
+                                                         HSTRING content_type, IMediaSource2 **result )
 {
     FIXME( "iface %p, stream %p, content_type %s, result %p stub!\n", iface, stream, debugstr_hstring( content_type ), result );
     return E_NOTIMPL;
 }
 
-static HRESULT WINAPI statics_CreateFromUri( IMediaSourceStatics *iface, IUriRuntimeClass *uri, IMediaSource **result )
+static HRESULT WINAPI statics_CreateFromUri( IMediaSourceStatics *iface, IUriRuntimeClass *uri, IMediaSource2 **result )
 {
     HSTRING str;
     HRESULT hr;
