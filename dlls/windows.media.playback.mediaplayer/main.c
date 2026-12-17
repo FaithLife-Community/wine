@@ -120,6 +120,7 @@ struct media_player
     boolean muted;
     DOUBLE volume;
     DOUBLE rate;
+    DOUBLE notified_rate;
     DOUBLE audio_balance;
     BOOL has_pending_position;
     TimeSpan pending_position;
@@ -188,6 +189,8 @@ static void media_player_shutdown( struct media_player *impl )
     impl->engine = NULL;
     source = impl->source;
     impl->source = NULL;
+    impl->opened = FALSE;
+    impl->state = MediaPlaybackState_None;
     LeaveCriticalSection( &impl->cs );
 
     if (engine)
@@ -1813,14 +1816,16 @@ static void media_opened( struct media_player *impl )
 
     EnterCriticalSection( &impl->cs );
     impl->opened = TRUE;
-    seek = impl->has_pending_position;
+    seek = impl->has_pending_position && impl->pending_position.Duration;
     position = impl->pending_position;
-    impl->has_pending_position = FALSE;
+    if (!seek) impl->has_pending_position = FALSE;
     LeaveCriticalSection( &impl->cs );
 
-    if (seek && position.Duration && (engine = media_player_get_engine( impl )))
+    /* Position keeps returning the requested start until the seek to it has completed. */
+    if (seek && (engine = media_player_get_engine( impl )))
     {
-        IMFMediaEngineEx_SetCurrentTime( engine, seconds_from_timespan( position ) );
+        if (FAILED(IMFMediaEngineEx_SetCurrentTime( engine, seconds_from_timespan( position ) )))
+            impl->has_pending_position = FALSE;
         IMFMediaEngineEx_Release( engine );
     }
 
@@ -1870,11 +1875,17 @@ static void handle_engine_event( struct media_player *impl, DWORD event )
         media_failed( impl );
         break;
     case MF_MEDIA_ENGINE_EVENT_SEEKED:
+        EnterCriticalSection( &impl->cs );
+        impl->has_pending_position = FALSE;
+        LeaveCriticalSection( &impl->cs );
         notify_session( impl, SESSION_SEEK_COMPLETED );
         notify_player( impl, EVENT_SEEK_COMPLETED, NULL );
         notify_session( impl, SESSION_POSITION_CHANGED );
         break;
     case MF_MEDIA_ENGINE_EVENT_RATECHANGE:
+        /* The engine reports the default and the current rate separately. */
+        if (impl->notified_rate == impl->rate) break;
+        impl->notified_rate = impl->rate;
         notify_session( impl, SESSION_PLAYBACK_RATE_CHANGED );
         break;
     case MF_MEDIA_ENGINE_EVENT_VOLUMECHANGE:
@@ -2192,6 +2203,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     impl->auto_play = TRUE;
     impl->volume = 1.0;
     impl->rate = 1.0;
+    impl->notified_rate = 1.0;
     impl->state = MediaPlaybackState_None;
     for (i = 0; i < EVENT_PLAYER_COUNT; i++) list_init( &impl->player_events[i] );
     for (i = 0; i < SESSION_EVENT_COUNT; i++) list_init( &impl->session_events[i] );
