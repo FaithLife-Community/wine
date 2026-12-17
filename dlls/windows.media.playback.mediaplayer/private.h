@@ -29,14 +29,32 @@
 
 #include "activation.h"
 #include "roapi.h"
+#include "mfapi.h"
+#include "mfidl.h"
+#include "mfmediaengine.h"
+
+#include "wine/list.h"
 
 #define WIDL_using_Windows_Foundation
 #define WIDL_using_Windows_Foundation_Collections
 #include "windows.foundation.h"
+#define WIDL_using_Windows_Devices_Enumeration
 #define WIDL_using_Windows_Media
+#define WIDL_using_Windows_Media_MediaProperties
+#define WIDL_using_Windows_Storage
+#define WIDL_using_Windows_Media_Core
 #define WIDL_using_Windows_Media_Playback
+#define WIDL_using_Windows_Storage_Streams
 #include "windows.media.playback.h"
 #include "systemmediatransportcontrolsinterop.h"
+
+extern IActivationFactory *media_source_factory;
+extern HRESULT media_source_get_stream( IMediaPlaybackSource *source, IMFByteStream **stream, BSTR *url );
+
+HRESULT typed_event_handlers_append( struct list *list, ITypedEventHandler_IInspectable_IInspectable *handler, EventRegistrationToken *token );
+HRESULT typed_event_handlers_remove( struct list *list, EventRegistrationToken *token );
+HRESULT typed_event_handlers_notify( struct list *list, IInspectable *sender, IInspectable *args );
+HRESULT typed_event_handlers_clear( struct list *list );
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \
