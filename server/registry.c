@@ -491,8 +491,11 @@ static struct security_descriptor *key_get_sd( struct object *obj )
         dacl->size     = dacl_len;
         dacl->count    = 2;
         dacl->pad2     = 0;
+        /* Processes run with a limited token, in which Administrators is deny-only as on
+         * Windows, and Wine has no per-user ACLs on its registry yet, so give users full
+         * access to keys without an explicit security descriptor. */
         ace = set_ace( ace_first( dacl ), &builtin_users_sid, ACCESS_ALLOWED_ACE_TYPE,
-                       INHERIT_ONLY_ACE | CONTAINER_INHERIT_ACE, GENERIC_READ );
+                       CONTAINER_INHERIT_ACE, KEY_ALL_ACCESS );
         set_ace( ace_next( ace ), &builtin_admins_sid, ACCESS_ALLOWED_ACE_TYPE, 0, KEY_ALL_ACCESS );
     }
     return key_default_sd;

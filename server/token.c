@@ -773,6 +773,10 @@ struct token *token_create_admin( unsigned primary, int impersonation_level, int
     };
     /* note: we don't include non-builtin groups here for the user -
      * telling us these is the job of a client-side program */
+    /* As on Windows, the limited token of an administrator has Administrators as a
+     * deny-only group, so applications can tell they aren't elevated. */
+    unsigned int admins_attrs = elevation == TokenElevationTypeLimited ? SE_GROUP_USE_FOR_DENY_ONLY :
+                                SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY|SE_GROUP_OWNER;
     const struct sid_attrs admin_groups[] =
     {
         { &world_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY },
@@ -780,7 +784,7 @@ struct token *token_create_admin( unsigned primary, int impersonation_level, int
         { &interactive_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY },
         { &authenticated_user_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY },
         { &domain_users_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY|SE_GROUP_OWNER },
-        { &alias_admins_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY|SE_GROUP_OWNER },
+        { &alias_admins_sid, admins_attrs },
         { &alias_users_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY },
         { &logon_sid, SE_GROUP_ENABLED|SE_GROUP_ENABLED_BY_DEFAULT|SE_GROUP_MANDATORY|SE_GROUP_LOGON_ID },
     };
