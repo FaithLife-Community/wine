@@ -7949,9 +7949,24 @@ void WINAPI MFHeapFree(void *p)
  */
 HRESULT WINAPI MFCreateMFByteStreamOnStreamEx(IUnknown *stream, IMFByteStream **bytestream)
 {
-    FIXME("(%p, %p): stub\n", stream, bytestream);
+    IStream *istream;
+    HRESULT hr;
 
-    return E_NOTIMPL;
+    TRACE("%p, %p.\n", stream, bytestream);
+
+    if (!stream || !bytestream)
+        return E_POINTER;
+
+    if (FAILED(IUnknown_QueryInterface(stream, &IID_IStream, (void **)&istream))
+            && FAILED(hr = create_stream_on_random_access_stream(stream, &istream)))
+    {
+        WARN("Unsupported stream object %p, hr %#lx.\n", stream, hr);
+        return hr;
+    }
+
+    hr = MFCreateMFByteStreamOnStream(istream, bytestream);
+    IStream_Release(istream);
+    return hr;
 }
 
 static HRESULT WINAPI system_clock_QueryInterface(IMFClock *iface, REFIID riid, void **obj)

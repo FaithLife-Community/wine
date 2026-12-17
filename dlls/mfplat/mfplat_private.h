@@ -42,6 +42,7 @@ struct attributes
 };
 
 extern HRESULT init_attributes_object(struct attributes *object, UINT32 size);
+extern HRESULT create_stream_on_random_access_stream(IUnknown *unknown, IStream **out);
 extern void clear_attributes_object(struct attributes *object);
 extern const char *debugstr_attr(const GUID *guid);
 extern const char *debugstr_mf_guid(const GUID *guid);
