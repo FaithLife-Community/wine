@@ -70,6 +70,29 @@ enum session_event
     SESSION_EVENT_COUNT,
 };
 
+enum command
+{
+    COMMAND_PLAY,
+    COMMAND_PAUSE,
+    COMMAND_NEXT,
+    COMMAND_PREVIOUS,
+    COMMAND_FAST_FORWARD,
+    COMMAND_REWIND,
+    COMMAND_SHUFFLE,
+    COMMAND_AUTO_REPEAT_MODE,
+    COMMAND_POSITION,
+    COMMAND_RATE,
+    COMMAND_COUNT,
+};
+
+struct command_behavior
+{
+    IMediaPlaybackCommandManagerCommandBehavior IMediaPlaybackCommandManagerCommandBehavior_iface;
+    struct media_player *player;
+    MediaCommandEnablingRule rule;
+    struct list enabled_changed;
+};
+
 struct media_player
 {
     IMediaPlayer IMediaPlayer_iface;
@@ -78,6 +101,7 @@ struct media_player
     IMediaPlayerSource2 IMediaPlayerSource2_iface;
     IClosable IClosable_iface;
     IMediaPlaybackSession IMediaPlaybackSession_iface;
+    IMediaPlaybackCommandManager IMediaPlaybackCommandManager_iface;
     IMFMediaEngineNotify IMFMediaEngineNotify_iface;
     IMFAsyncCallback events_callback_iface;
     LONG ref;
@@ -105,6 +129,10 @@ struct media_player
 
     struct list player_events[EVENT_PLAYER_COUNT];
     struct list session_events[SESSION_EVENT_COUNT];
+
+    boolean commands_enabled;
+    struct command_behavior behaviors[COMMAND_COUNT];
+    struct list command_events[COMMAND_COUNT];
 };
 
 static inline struct media_player *impl_from_IMediaPlayer( IMediaPlayer *iface )
@@ -183,6 +211,11 @@ static ULONG WINAPI media_player_Release( IMediaPlayer *iface )
         media_player_shutdown( impl );
         for (i = 0; i < EVENT_PLAYER_COUNT; i++) typed_event_handlers_clear( &impl->player_events[i] );
         for (i = 0; i < SESSION_EVENT_COUNT; i++) typed_event_handlers_clear( &impl->session_events[i] );
+        for (i = 0; i < COMMAND_COUNT; i++)
+        {
+            typed_event_handlers_clear( &impl->command_events[i] );
+            typed_event_handlers_clear( &impl->behaviors[i].enabled_changed );
+        }
         if (impl->queue) MFUnlockWorkQueue( impl->queue );
         ISystemMediaTransportControls_Release( impl->controls );
         DestroyWindow( impl->window );
@@ -831,10 +864,16 @@ static HRESULT WINAPI media_player3_get_BreakManager( IMediaPlayer3 *iface, IIns
     return E_NOTIMPL;
 }
 
-static HRESULT WINAPI media_player3_get_CommandManager( IMediaPlayer3 *iface, IInspectable **value )
+static HRESULT WINAPI media_player3_get_CommandManager( IMediaPlayer3 *iface, IMediaPlaybackCommandManager **value )
 {
-    FIXME( "iface %p, value %p stub!\n", iface, value );
-    return E_NOTIMPL;
+    struct media_player *impl = impl_from_IMediaPlayer3( iface );
+
+    TRACE( "iface %p, value %p.\n", iface, value );
+
+    if (!value) return E_POINTER;
+    *value = &impl->IMediaPlaybackCommandManager_iface;
+    IMediaPlaybackCommandManager_AddRef( *value );
+    return S_OK;
 }
 
 static HRESULT WINAPI media_player3_get_AudioDevice( IMediaPlayer3 *iface, IDeviceInformation **value )
@@ -1322,6 +1361,298 @@ static const struct IMediaPlaybackSessionVtbl session_vtbl =
     session_put_NormalizedSourceRect,
     session_get_StereoscopicVideoPackingMode,
     session_put_StereoscopicVideoPackingMode,
+};
+
+/* MediaPlaybackCommandManager and its command behaviors share the player's reference count. */
+static inline struct media_player *impl_from_IMediaPlaybackCommandManager( IMediaPlaybackCommandManager *iface )
+{
+    return CONTAINING_RECORD( iface, struct media_player, IMediaPlaybackCommandManager_iface );
+}
+
+static HRESULT WINAPI command_manager_QueryInterface( IMediaPlaybackCommandManager *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IMediaPlaybackCommandManager ))
+    {
+        *out = iface;
+        IMediaPlaybackCommandManager_AddRef( iface );
+        return S_OK;
+    }
+
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI command_manager_AddRef( IMediaPlaybackCommandManager *iface )
+{
+    struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );
+    return IMediaPlayer_AddRef( &impl->IMediaPlayer_iface );
+}
+
+static ULONG WINAPI command_manager_Release( IMediaPlaybackCommandManager *iface )
+{
+    struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );
+    return IMediaPlayer_Release( &impl->IMediaPlayer_iface );
+}
+
+static HRESULT WINAPI command_manager_GetIids( IMediaPlaybackCommandManager *iface, ULONG *iid_count, IID **iids )
+{
+    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI command_manager_GetRuntimeClassName( IMediaPlaybackCommandManager *iface, HSTRING *class_name )
+{
+    return WindowsCreateString( RuntimeClass_Windows_Media_Playback_MediaPlaybackCommandManager,
+                                wcslen( RuntimeClass_Windows_Media_Playback_MediaPlaybackCommandManager ), class_name );
+}
+
+static HRESULT WINAPI command_manager_GetTrustLevel( IMediaPlaybackCommandManager *iface, TrustLevel *trust_level )
+{
+    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI command_manager_get_IsEnabled( IMediaPlaybackCommandManager *iface, boolean *value )
+{
+    struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = impl->commands_enabled;
+    return S_OK;
+}
+
+static HRESULT WINAPI command_manager_put_IsEnabled( IMediaPlaybackCommandManager *iface, boolean value )
+{
+    struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );
+    TRACE( "iface %p, value %d.\n", iface, value );
+    impl->commands_enabled = value;
+    return S_OK;
+}
+
+static HRESULT WINAPI command_manager_get_MediaPlayer( IMediaPlaybackCommandManager *iface, IMediaPlayer **value )
+{
+    struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = &impl->IMediaPlayer_iface;
+    IMediaPlayer_AddRef( *value );
+    return S_OK;
+}
+
+#define DEFINE_COMMAND( name, command )                                                                            \
+    static HRESULT WINAPI command_manager_get_##name##Behavior( IMediaPlaybackCommandManager *iface,                \
+                                                                IMediaPlaybackCommandManagerCommandBehavior **value ) \
+    {                                                                                                              \
+        struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );                               \
+        TRACE( "iface %p, value %p.\n", iface, value );                                                            \
+        if (!value) return E_POINTER;                                                                              \
+        *value = &impl->behaviors[command].IMediaPlaybackCommandManagerCommandBehavior_iface;                      \
+        IMediaPlaybackCommandManagerCommandBehavior_AddRef( *value );                                              \
+        return S_OK;                                                                                               \
+    }                                                                                                              \
+    static HRESULT WINAPI command_manager_add_##name##Received( IMediaPlaybackCommandManager *iface,                \
+            ITypedEventHandler_MediaPlaybackCommandManager_IInspectable *handler, EventRegistrationToken *token )  \
+    {                                                                                                              \
+        struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );                               \
+        TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );                                       \
+        if (!handler) return E_INVALIDARG;                                                                         \
+        return typed_event_handlers_append( &impl->command_events[command],                                        \
+                                            (ITypedEventHandler_IInspectable_IInspectable *)handler, token );      \
+    }                                                                                                              \
+    static HRESULT WINAPI command_manager_remove_##name##Received( IMediaPlaybackCommandManager *iface,            \
+                                                                   EventRegistrationToken token )                  \
+    {                                                                                                              \
+        struct media_player *impl = impl_from_IMediaPlaybackCommandManager( iface );                               \
+        TRACE( "iface %p, token %#I64x.\n", iface, token.value );                                                  \
+        return typed_event_handlers_remove( &impl->command_events[command], &token );                              \
+    }
+
+DEFINE_COMMAND( Play, COMMAND_PLAY )
+DEFINE_COMMAND( Pause, COMMAND_PAUSE )
+DEFINE_COMMAND( Next, COMMAND_NEXT )
+DEFINE_COMMAND( Previous, COMMAND_PREVIOUS )
+DEFINE_COMMAND( FastForward, COMMAND_FAST_FORWARD )
+DEFINE_COMMAND( Rewind, COMMAND_REWIND )
+DEFINE_COMMAND( Shuffle, COMMAND_SHUFFLE )
+DEFINE_COMMAND( AutoRepeatMode, COMMAND_AUTO_REPEAT_MODE )
+DEFINE_COMMAND( Position, COMMAND_POSITION )
+DEFINE_COMMAND( Rate, COMMAND_RATE )
+
+static const struct IMediaPlaybackCommandManagerVtbl command_manager_vtbl =
+{
+    /* IUnknown methods */
+    command_manager_QueryInterface,
+    command_manager_AddRef,
+    command_manager_Release,
+    /* IInspectable methods */
+    command_manager_GetIids,
+    command_manager_GetRuntimeClassName,
+    command_manager_GetTrustLevel,
+    /* IMediaPlaybackCommandManager methods */
+    command_manager_get_IsEnabled,
+    command_manager_put_IsEnabled,
+    command_manager_get_MediaPlayer,
+    command_manager_get_PlayBehavior,
+    command_manager_get_PauseBehavior,
+    command_manager_get_NextBehavior,
+    command_manager_get_PreviousBehavior,
+    command_manager_get_FastForwardBehavior,
+    command_manager_get_RewindBehavior,
+    command_manager_get_ShuffleBehavior,
+    command_manager_get_AutoRepeatModeBehavior,
+    command_manager_get_PositionBehavior,
+    command_manager_get_RateBehavior,
+    command_manager_add_PlayReceived,
+    command_manager_remove_PlayReceived,
+    command_manager_add_PauseReceived,
+    command_manager_remove_PauseReceived,
+    command_manager_add_NextReceived,
+    command_manager_remove_NextReceived,
+    command_manager_add_PreviousReceived,
+    command_manager_remove_PreviousReceived,
+    command_manager_add_FastForwardReceived,
+    command_manager_remove_FastForwardReceived,
+    command_manager_add_RewindReceived,
+    command_manager_remove_RewindReceived,
+    command_manager_add_ShuffleReceived,
+    command_manager_remove_ShuffleReceived,
+    command_manager_add_AutoRepeatModeReceived,
+    command_manager_remove_AutoRepeatModeReceived,
+    command_manager_add_PositionReceived,
+    command_manager_remove_PositionReceived,
+    command_manager_add_RateReceived,
+    command_manager_remove_RateReceived,
+};
+
+static inline struct command_behavior *impl_from_IMediaPlaybackCommandManagerCommandBehavior( IMediaPlaybackCommandManagerCommandBehavior *iface )
+{
+    return CONTAINING_RECORD( iface, struct command_behavior, IMediaPlaybackCommandManagerCommandBehavior_iface );
+}
+
+static HRESULT WINAPI behavior_QueryInterface( IMediaPlaybackCommandManagerCommandBehavior *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IMediaPlaybackCommandManagerCommandBehavior ))
+    {
+        *out = iface;
+        IMediaPlaybackCommandManagerCommandBehavior_AddRef( iface );
+        return S_OK;
+    }
+
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI behavior_AddRef( IMediaPlaybackCommandManagerCommandBehavior *iface )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    return IMediaPlayer_AddRef( &impl->player->IMediaPlayer_iface );
+}
+
+static ULONG WINAPI behavior_Release( IMediaPlaybackCommandManagerCommandBehavior *iface )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    return IMediaPlayer_Release( &impl->player->IMediaPlayer_iface );
+}
+
+static HRESULT WINAPI behavior_GetIids( IMediaPlaybackCommandManagerCommandBehavior *iface, ULONG *iid_count, IID **iids )
+{
+    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI behavior_GetRuntimeClassName( IMediaPlaybackCommandManagerCommandBehavior *iface, HSTRING *class_name )
+{
+    return WindowsCreateString( RuntimeClass_Windows_Media_Playback_MediaPlaybackCommandManagerCommandBehavior,
+                                wcslen( RuntimeClass_Windows_Media_Playback_MediaPlaybackCommandManagerCommandBehavior ), class_name );
+}
+
+static HRESULT WINAPI behavior_GetTrustLevel( IMediaPlaybackCommandManagerCommandBehavior *iface, TrustLevel *trust_level )
+{
+    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI behavior_get_CommandManager( IMediaPlaybackCommandManagerCommandBehavior *iface, IMediaPlaybackCommandManager **value )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = &impl->player->IMediaPlaybackCommandManager_iface;
+    IMediaPlaybackCommandManager_AddRef( *value );
+    return S_OK;
+}
+
+static HRESULT WINAPI behavior_get_IsEnabled( IMediaPlaybackCommandManagerCommandBehavior *iface, boolean *value )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = impl->rule != MediaCommandEnablingRule_Never;
+    return S_OK;
+}
+
+static HRESULT WINAPI behavior_get_EnablingRule( IMediaPlaybackCommandManagerCommandBehavior *iface, MediaCommandEnablingRule *value )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = impl->rule;
+    return S_OK;
+}
+
+static HRESULT WINAPI behavior_put_EnablingRule( IMediaPlaybackCommandManagerCommandBehavior *iface, MediaCommandEnablingRule value )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, value %d.\n", iface, value );
+    impl->rule = value;
+    return S_OK;
+}
+
+static HRESULT WINAPI behavior_add_IsEnabledChanged( IMediaPlaybackCommandManagerCommandBehavior *iface,
+        ITypedEventHandler_MediaPlaybackCommandManagerCommandBehavior_IInspectable *handler, EventRegistrationToken *token )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
+    if (!handler) return E_INVALIDARG;
+    return typed_event_handlers_append( &impl->enabled_changed, (ITypedEventHandler_IInspectable_IInspectable *)handler, token );
+}
+
+static HRESULT WINAPI behavior_remove_IsEnabledChanged( IMediaPlaybackCommandManagerCommandBehavior *iface, EventRegistrationToken token )
+{
+    struct command_behavior *impl = impl_from_IMediaPlaybackCommandManagerCommandBehavior( iface );
+    TRACE( "iface %p, token %#I64x.\n", iface, token.value );
+    return typed_event_handlers_remove( &impl->enabled_changed, &token );
+}
+
+static const struct IMediaPlaybackCommandManagerCommandBehaviorVtbl behavior_vtbl =
+{
+    /* IUnknown methods */
+    behavior_QueryInterface,
+    behavior_AddRef,
+    behavior_Release,
+    /* IInspectable methods */
+    behavior_GetIids,
+    behavior_GetRuntimeClassName,
+    behavior_GetTrustLevel,
+    /* IMediaPlaybackCommandManagerCommandBehavior methods */
+    behavior_get_CommandManager,
+    behavior_get_IsEnabled,
+    behavior_get_EnablingRule,
+    behavior_put_EnablingRule,
+    behavior_add_IsEnabledChanged,
+    behavior_remove_IsEnabledChanged,
 };
 
 struct failed_event_args
@@ -1845,6 +2176,16 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     impl->IMediaPlayerSource2_iface.lpVtbl = &media_player_source2_vtbl;
     impl->IClosable_iface.lpVtbl = &media_player_closable_vtbl;
     impl->IMediaPlaybackSession_iface.lpVtbl = &session_vtbl;
+    impl->IMediaPlaybackCommandManager_iface.lpVtbl = &command_manager_vtbl;
+    impl->commands_enabled = TRUE;
+    for (i = 0; i < COMMAND_COUNT; i++)
+    {
+        impl->behaviors[i].IMediaPlaybackCommandManagerCommandBehavior_iface.lpVtbl = &behavior_vtbl;
+        impl->behaviors[i].player = impl;
+        impl->behaviors[i].rule = MediaCommandEnablingRule_Auto;
+        list_init( &impl->behaviors[i].enabled_changed );
+        list_init( &impl->command_events[i] );
+    }
     impl->IMFMediaEngineNotify_iface.lpVtbl = &engine_notify_vtbl;
     impl->events_callback_iface.lpVtbl = &events_callback_vtbl;
     impl->ref = 1;
