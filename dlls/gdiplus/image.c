@@ -312,6 +312,17 @@ static inline void getpixel_64bppPARGB(BYTE *r, BYTE *g, BYTE *b, BYTE *a,
     }
 }
 
+static inline void getpixel_32bppCMYK(BYTE *r, BYTE *g, BYTE *b, BYTE *a,
+    const BYTE *row, UINT x)
+{
+    BYTE k = row[x*4+3];
+
+    *r = (255 - row[x*4]) * (255 - k) / 255;
+    *g = (255 - row[x*4+1]) * (255 - k) / 255;
+    *b = (255 - row[x*4+2]) * (255 - k) / 255;
+    *a = 255;
+}
+
 GpStatus WINGDIPAPI GdipBitmapGetPixel(GpBitmap* bitmap, INT x, INT y,
     ARGB *color)
 {
@@ -368,6 +379,9 @@ GpStatus WINGDIPAPI GdipBitmapGetPixel(GpBitmap* bitmap, INT x, INT y,
             break;
         case PixelFormat64bppPARGB:
             getpixel_64bppPARGB(&r,&g,&b,&a,row,x);
+            break;
+        case PixelFormat32bppCMYK:
+            getpixel_32bppCMYK(&r,&g,&b,&a,row,x);
             break;
         default:
             FIXME("not implemented for format 0x%x\n", bitmap->format);
@@ -613,7 +627,8 @@ GpStatus convert_pixels(INT width, INT height,
     INT x, y;
 
     if (src_format == dst_format ||
-        (dst_format == PixelFormat32bppRGB && PIXELFORMATBPP(src_format) == 32))
+        (dst_format == PixelFormat32bppRGB && PIXELFORMATBPP(src_format) == 32 &&
+         src_format != PixelFormat32bppCMYK))
     {
         UINT widthbytes = (PIXELFORMATBPP(src_format) * width + 7) / 8;
         for (y=0; y<height; y++)
@@ -1100,6 +1115,41 @@ GpStatus convert_pixels(INT width, INT height,
             convert_rgb_to_rgb(getpixel_64bppPARGB, setpixel_48bppRGB);
         case PixelFormat64bppARGB:
             convert_rgb_to_rgb(getpixel_64bppPARGB, setpixel_64bppARGB);
+        default:
+            break;
+        }
+        break;
+    case PixelFormat32bppCMYK:
+        switch (dst_format)
+        {
+        case PixelFormat1bppIndexed:
+            convert_rgb_to_indexed(getpixel_32bppCMYK, setpixel_1bppIndexed);
+        case PixelFormat4bppIndexed:
+            convert_rgb_to_indexed(getpixel_32bppCMYK, setpixel_4bppIndexed);
+        case PixelFormat8bppIndexed:
+            convert_rgb_to_indexed(getpixel_32bppCMYK, setpixel_8bppIndexed);
+        case PixelFormat16bppGrayScale:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_16bppGrayScale);
+        case PixelFormat16bppRGB555:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_16bppRGB555);
+        case PixelFormat16bppRGB565:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_16bppRGB565);
+        case PixelFormat16bppARGB1555:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_16bppARGB1555);
+        case PixelFormat24bppRGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_24bppRGB);
+        case PixelFormat32bppRGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_32bppRGB);
+        case PixelFormat32bppARGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_32bppARGB);
+        case PixelFormat32bppPARGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_32bppPARGB);
+        case PixelFormat48bppRGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_48bppRGB);
+        case PixelFormat64bppARGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_64bppARGB);
+        case PixelFormat64bppPARGB:
+            convert_rgb_to_rgb(getpixel_32bppCMYK, setpixel_64bppPARGB);
         default:
             break;
         }
