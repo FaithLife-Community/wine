@@ -100,6 +100,8 @@ static XContext host_window_context = 0;
 
 static const WCHAR whole_window_prop[] =
     {'_','_','w','i','n','e','_','x','1','1','_','w','h','o','l','e','_','w','i','n','d','o','w',0};
+const WCHAR input_transparent_prop[] =
+    {'_','_','w','i','n','e','_','x','1','1','_','i','n','p','u','t','_','t','r','a','n','s','p','a','r','e','n','t',0};
 static const WCHAR clip_window_prop[] =
     {'_','_','w','i','n','e','_','x','1','1','_','c','l','i','p','_','w','i','n','d','o','w',0};
 static const WCHAR focus_time_prop[] =
@@ -575,14 +577,16 @@ static void sync_window_input_shape( struct x11drv_win_data *data )
     {
         /* For transparent windows, set an empty input shape to allow mouse pass-through */
         static XRectangle empty_rect;
+        NtUserSetProp( data->hwnd, input_transparent_prop, (HANDLE)1 );
         XShapeCombineRectangles( data->display, data->whole_window, ShapeInput, 0, 0,
                                  &empty_rect, 1, ShapeSet, YXBanded );
         TRACE( "window %p/%lx set empty input shape for WS_EX_TRANSPARENT\n",
                data->hwnd, data->whole_window );
     }
-    else
+    else if (NtUserRemoveProp( data->hwnd, input_transparent_prop ))
     {
-        /* For normal windows, reset input shape to default (full window) */
+        /* For normal windows, reset input shape to default (full window), it may otherwise
+         * have been set from the window surface alpha, see x11drv_surface_flush() */
         XShapeCombineMask( data->display, data->whole_window, ShapeInput, 0, 0, None, ShapeSet );
         TRACE( "window %p/%lx reset input shape to default\n",
                data->hwnd, data->whole_window );
