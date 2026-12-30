@@ -1832,9 +1832,20 @@ static BOOL x11drv_surface_flush( struct window_surface *window_surface, const R
     if (shape_changed)
     {
 #ifdef HAVE_LIBXSHAPE
-        if (!shape_bits)
+        /* Per-pixel alpha already hides transparent pixels, the shape then only needs to let input
+         * through them. Some Wayland compositors ignore the bounding shape of Xwayland windows and
+         * show what it cuts out as black. */
+        BOOL input_only = shape_bits && alpha_mask && ximage->depth == 32 &&
+                          !window_surface->shape_region && window_surface->color_key == CLR_INVALID;
+        BOOL input_transparent;
+
+        if (!shape_bits || input_only)
             XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, None, ShapeSet );
-        else
+        /* sync_window_input_shape() owns the input shape of WS_EX_TRANSPARENT windows */
+        input_transparent = !!NtUserGetProp( window_surface->hwnd, input_transparent_prop );
+        if (!input_only && !input_transparent)
+            XShapeCombineMask( gdi_display, surface->window, ShapeInput, 0, 0, None, ShapeSet );
+        if (shape_bits && !(input_only && input_transparent))
         {
             struct gdi_image_bits bits = {.ptr = (void *)shape_bits};
             XVisualInfo vis = default_visual;
@@ -1842,7 +1853,8 @@ static BOOL x11drv_surface_flush( struct window_surface *window_surface, const R
 
             vis.depth = 1;
             shape = create_pixmap_from_image( 0, &vis, shape_info, &bits, DIB_RGB_COLORS );
-            XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, shape, ShapeSet );
+            XShapeCombineMask( gdi_display, surface->window, input_only ? ShapeInput : ShapeBounding,
+                               0, 0, shape, ShapeSet );
             XFreePixmap( gdi_display, shape );
         }
 #endif /* HAVE_LIBXSHAPE */

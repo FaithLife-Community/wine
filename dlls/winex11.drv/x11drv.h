@@ -763,6 +763,7 @@ static inline void mirror_rect( const RECT *window_rect, RECT *rect )
 
 /* X context to associate a hwnd to an X window */
 extern XContext winContext;
+extern const WCHAR input_transparent_prop[];
 /* X context to associate an X cursor to a Win32 cursor handle */
 extern XContext cursor_context;
 
